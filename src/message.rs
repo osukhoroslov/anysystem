@@ -33,10 +33,13 @@ impl Message {
     {
         Self {
             tip: tip.into(),
+            // Keep the existing spacing after colons. JSON escapes newlines inside strings,
+            // so only the pretty printer's indentation is removed at the start of each line.
             data: serde_json::to_string_pretty(data)
                 .unwrap()
-                .replace('\n', "")
-                .replace("  ", ""),
+                .lines()
+                .map(str::trim_start)
+                .collect(),
         }
     }
 
@@ -49,5 +52,33 @@ impl Message {
 impl std::fmt::Debug for Message {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result<(), Error> {
         write!(f, "{} {}", self.tip, self.data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::Message;
+
+    #[test]
+    fn json_preserves_string_contents() {
+        let payload = json!({
+            "text": "a  b",
+            "ab": 1,
+            "a  b": 2,
+            "nested": ["  ", "   leading", "trailing  ", "a    b", "a\n  b\t\"c\""],
+            "context": r#"{"seen":["2  1"]}"#,
+        });
+
+        let message = Message::json("SEND", &payload);
+        assert_eq!(serde_json::from_str::<Value>(&message.data).unwrap(), payload);
+    }
+
+    #[test]
+    fn json_keeps_single_line_format() {
+        let payload = json!({"a": [1, {"b": "x y"}], "c": true});
+        let message = Message::json("SEND", &payload);
+        assert_eq!(message.data, r#"{"a": [1,{"b": "x y"}],"c": true}"#);
     }
 }

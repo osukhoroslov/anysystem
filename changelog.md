@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replace active timers during model checking so that superseded timers cannot fire after a reset or cancellation.
 - Count Python `array.array` buffers without adding temporary element objects to process memory estimates.
+- Preserve consecutive spaces in JSON keys and string values when constructing messages with `Message::json`.
 
 ## 0.3.0 (2026-08-27)
 
