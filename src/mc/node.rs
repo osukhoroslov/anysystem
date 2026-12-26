@@ -223,22 +223,30 @@ impl McNode {
                     self.trace_handler.borrow_mut().push(log_entry);
                 }
                 ProcessEvent::TimerSet { name, delay, behavior } => {
-                    if behavior == TimerBehavior::OverrideExisting || !proc_entry.pending_timers.contains_key(&name) {
-                        let event = McEvent::TimerFired {
+                    if proc_entry.pending_timers.contains_key(&name) {
+                        if behavior == TimerBehavior::SetOnce {
+                            continue;
+                        }
+                        // Withdraw the old firing before adding the replacement and its dependencies.
+                        new_events.push(McEvent::TimerCancelled {
                             timer: name.clone(),
                             proc: proc.clone(),
-                            timer_delay: McTime::from(delay),
-                        };
-                        new_events.push(event);
-                        // event_id is 0 since it is not used in model checking
-                        proc_entry.pending_timers.insert(name.clone(), 0);
-
-                        let log_entry = LogEntry::McTimerSet {
-                            proc: proc.clone(),
-                            timer: name,
-                        };
-                        self.trace_handler.borrow_mut().push(log_entry);
+                        });
                     }
+                    let event = McEvent::TimerFired {
+                        timer: name.clone(),
+                        proc: proc.clone(),
+                        timer_delay: McTime::from(delay),
+                    };
+                    new_events.push(event);
+                    // event_id is 0 since it is not used in model checking
+                    proc_entry.pending_timers.insert(name.clone(), 0);
+
+                    let log_entry = LogEntry::McTimerSet {
+                        proc: proc.clone(),
+                        timer: name,
+                    };
+                    self.trace_handler.borrow_mut().push(log_entry);
                 }
                 ProcessEvent::TimerCancelled { name } if proc_entry.pending_timers.remove(&name).is_some() => {
                     let event = McEvent::TimerCancelled {

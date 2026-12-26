@@ -46,7 +46,8 @@ impl PendingEvents {
                 timer_delay,
                 timer,
             } => {
-                self.timer_mapping.insert((proc.clone(), timer.clone()), id);
+                let previous = self.timer_mapping.insert((proc.clone(), timer.clone()), id);
+                debug_assert!(previous.is_none(), "timer already pending for process");
                 if self.resolver.add_timer(proc.clone(), *timer_delay, id) {
                     self.available_events.insert(id);
                 }
@@ -95,8 +96,7 @@ impl PendingEvents {
 
     /// Cancels given timer and recalculates available events.
     pub fn cancel_timer(&mut self, proc: String, timer: String) {
-        let id = self.timer_mapping.remove(&(proc, timer));
-        if let Some(id) = id {
+        if let Some(&id) = self.timer_mapping.get(&(proc, timer)) {
             self.pop(id);
         }
     }
@@ -105,7 +105,8 @@ impl PendingEvents {
     pub fn pop(&mut self, event_id: McEventId) -> McEvent {
         let result = self.events.remove(&event_id).unwrap();
         self.available_events.remove(&event_id);
-        if let McEvent::TimerFired { .. } = result {
+        if let McEvent::TimerFired { proc, timer, .. } = &result {
+            self.timer_mapping.remove(&(proc.clone(), timer.clone()));
             let unblocked_events = self.resolver.remove_timer(event_id);
             self.available_events.extend(unblocked_events);
         }
@@ -161,6 +162,19 @@ mod tests {
         assert!(b <= a);
         assert!(a <= b);
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn popping_timer_removes_its_mapping() {
+        let mut events = PendingEvents::new();
+        let id = events.push(McEvent::TimerFired {
+            proc: "p".into(),
+            timer: "t".into(),
+            timer_delay: McTime::from(1.0),
+        });
+        events.pop(id);
+        assert!(events.timer_mapping.is_empty());
+        events.cancel_timer("p".into(), "t".into());
     }
 
     #[test]
@@ -242,7 +256,7 @@ mod tests {
         for node_id in 0..3 {
             let event = McEvent::TimerFired {
                 proc: node_id.to_string(),
-                timer: format!("{node_id}"),
+                timer: "extra".to_string(),
                 timer_delay: McTime::from(3.),
             };
             rev_id[pending_events.push(event)] = 9 + node_id;
