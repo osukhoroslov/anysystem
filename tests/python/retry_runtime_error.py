@@ -20,7 +20,7 @@ class PingClient(Process):
         # process messages from the server
         if msg.type == 'PONG' and self._ping is not None:
             self._ping = None
-            ctx.cancel_timer('check_pong')
+            # Intentionally leave the timer active so on_timer tries to send None after the reply.
             ctx.send_local(msg)
 
     def on_timer(self, timer_name: str, ctx: Context):

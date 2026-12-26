@@ -1145,6 +1145,78 @@ fn reset_timer(#[case] strategy_name: &str, init_method: SystemInitMethod) {
     assert!(result.is_ok());
 }
 
+#[derive(Clone)]
+struct TimerProbe;
+
+impl Process for TimerProbe {
+    fn on_message(&mut self, _msg: Message, _from: String, _ctx: &mut Context) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn on_local_message(&mut self, msg: Message, ctx: &mut Context) -> Result<(), String> {
+        ctx.set_timer("a", 1.0);
+        match msg.tip.as_str() {
+            "SET" => {}
+            "RESET" => ctx.set_timer("a", 3.0),
+            "RESET_CANCEL" => {
+                ctx.set_timer("a", 3.0);
+                ctx.cancel_timer("a");
+            }
+            "POSTPONE" => {
+                ctx.set_timer("b", 2.0);
+                ctx.set_timer("a", 3.0);
+            }
+            "SET_ONCE" => {
+                ctx.set_timer("b", 2.0);
+                ctx.set_timer_once("a", 3.0);
+            }
+            _ => unreachable!(),
+        }
+        Ok(())
+    }
+
+    fn on_timer(&mut self, timer: String, ctx: &mut Context) -> Result<(), String> {
+        ctx.send_local(Message::new("FIRED", &timer));
+        Ok(())
+    }
+}
+
+#[rstest]
+#[case::reset(&["RESET"], &["a"])]
+#[case::cancel_after_reset(&["RESET_CANCEL"], &[])]
+#[case::between_callbacks(&["SET", "SET"], &["a"])]
+#[case::unblock_other_timer(&["POSTPONE"], &["b", "a"])]
+#[case::keep_original_deadline(&["SET_ONCE"], &["a", "b"])]
+fn timer_override(#[values("dfs", "bfs")] strategy: &str, #[case] commands: &[&str], #[case] expected: &[&str]) {
+    use anysystem::mc::predicates::{collects, goals};
+
+    let mut sys = System::new(1);
+    sys.add_node("node");
+    sys.add_process("p", boxed!(TimerProbe), "node");
+    sys.add_process("q", boxed!(TimerProbe), "node");
+
+    // Install timers inside the model checker so simulation cannot resolve the overrides for us.
+    let config = StrategyConfig::default()
+        .goal(goals::no_events())
+        .collect(collects::no_events());
+    let stats = run_mc!(sys, config, strategy, |mc| {
+        mc.send_local_message("node", "q", Message::new("SET", ""));
+        for &command in commands {
+            mc.send_local_message("node", "p", Message::new(command, ""));
+        }
+    })
+    .unwrap();
+
+    assert!(!stats.collected_states.is_empty());
+    for state in stats.collected_states {
+        let procs = &state.node_states["node"].proc_states;
+        let fired: Vec<_> = procs["p"].local_outbox.iter().map(|m| m.data.as_str()).collect();
+        assert_eq!(fired, expected);
+        // The same timer name in a different process must be unaffected.
+        assert_eq!(procs["q"].local_outbox, [Message::new("FIRED", "a")]);
+    }
+}
+
 pub enum NetworkProblem {
     DropOutgoing,
     DropIncoming,
