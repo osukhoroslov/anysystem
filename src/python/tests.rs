@@ -1,3 +1,4 @@
+use std::fs;
 use std::rc::Rc;
 
 use pyo3::ffi::c_str;
@@ -36,6 +37,31 @@ fn test_set_state() {
     // check that process stores the same data as right after initialization
     sys.send_local_message("proc", Message::json("CHECK_STATE", &EmptyMessage {}));
     sys.step_until_no_events();
+}
+
+#[test]
+fn test_state_with_dotted_paths() {
+    let root = std::env::temp_dir().join(format!("anysystem-{}", rand::random::<u64>()));
+    fs::create_dir(&root).unwrap();
+    let load = |directory: &str| {
+        let dir = root.join(directory);
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("process.v1.py");
+        fs::copy("tests/python/process.py", &path).unwrap();
+        let factory = PyProcessFactory::new(path.to_str().unwrap(), "TestProcess");
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+        factory.build((), 1)
+    };
+
+    // Loading a second file must not shadow the first file's DataClass in sys.modules.
+    let mut processes = [load("v1.0"), load("v1_0"), load("v1%2E0")];
+    fs::remove_dir(root).unwrap();
+    for process in &mut processes {
+        let state = process.state().unwrap();
+        process.set_state(state.clone()).unwrap();
+        assert!(state.eq_with_dyn(process.state().unwrap().as_ref()));
+    }
 }
 
 #[test]
