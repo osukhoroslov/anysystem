@@ -67,7 +67,10 @@ impl PyProcessFactory {
         let impl_code = CString::new(fs::read_to_string(impl_path).unwrap()).unwrap();
         let impl_realpath = fs::canonicalize(impl_path).unwrap();
         let impl_filename = impl_realpath.to_str().unwrap();
-        let impl_module = CString::new(impl_filename.replace(".py", "")).unwrap();
+        // pickle imports classes by module name, where dots separate packages.
+        // Escape '%' first so paths like "v1.0" and "v1%2E0" stay distinct.
+        let module_name = impl_filename.strip_suffix(".py").unwrap_or(impl_filename);
+        let impl_module = CString::new(module_name.replace('%', "%25").replace('.', "%2E")).unwrap();
         let impl_filename = CString::new(impl_filename).unwrap();
         let classes = Python::attach(|py| -> (Py<PyAny>, Py<PyAny>, Py<PyAny>, Py<PyAny>) {
             let anysystem_module = anysystem_module(py);
