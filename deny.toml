@@ -13,6 +13,7 @@ allow = [
 ]
 confidence-threshold = 0.8
 exceptions = [
+    { allow = ["Zlib"], crate = "foldhash" },
     { allow = ["Unicode-3.0"], crate = "unicode-ident" },
     { allow = ["MPL-2.0"], crate = "colored" },
     { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "target-lexicon" }
